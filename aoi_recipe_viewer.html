@@ -1,0 +1,761 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AOI Recipe Viewer — .RCP 解析工具</title>
+<style>
+  :root {
+    --bg: #0e0e10;
+    --bg2: #16161a;
+    --bg3: #1e1e24;
+    --border: #2e2e38;
+    --accent: #00d4aa;
+    --accent2: #0099ff;
+    --accent3: #ff6b35;
+    --text: #e8e8ec;
+    --text2: #9090a0;
+    --text3: #5a5a6a;
+    --green: #00d4aa;
+    --orange: #ff6b35;
+    --blue: #0099ff;
+    --mono: 'Courier New', monospace;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Segoe UI', system-ui, sans-serif;
+    font-size: 14px;
+    min-height: 100vh;
+  }
+
+  .header {
+    background: var(--bg2);
+    border-bottom: 1px solid var(--border);
+    padding: 18px 28px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+  }
+
+  .header-icon {
+    width: 36px; height: 36px;
+    background: linear-gradient(135deg, var(--accent), var(--accent2));
+    border-radius: 8px;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 18px;
+  }
+
+  .header h1 { font-size: 18px; font-weight: 600; letter-spacing: -0.3px; }
+  .header p { font-size: 12px; color: var(--text2); margin-top: 2px; }
+
+  .drop-zone {
+    margin: 40px auto;
+    max-width: 640px;
+    border: 2px dashed var(--border);
+    border-radius: 16px;
+    padding: 60px 40px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color .2s, background .2s;
+  }
+
+  .drop-zone:hover, .drop-zone.dragover {
+    border-color: var(--accent);
+    background: rgba(0,212,170,.04);
+  }
+
+  .drop-icon { font-size: 40px; margin-bottom: 16px; }
+  .drop-zone h2 { font-size: 18px; font-weight: 500; margin-bottom: 8px; }
+  .drop-zone p { color: var(--text2); font-size: 13px; }
+
+  #fileInput { display: none; }
+
+  .btn {
+    display: inline-block;
+    margin-top: 20px;
+    padding: 10px 24px;
+    background: var(--accent);
+    color: #000;
+    border: none;
+    border-radius: 8px;
+    font-size: 13px;
+    font-weight: 600;
+    cursor: pointer;
+    transition: opacity .2s;
+  }
+  .btn:hover { opacity: .85; }
+  .btn-outline {
+    background: transparent;
+    color: var(--accent);
+    border: 1px solid var(--accent);
+  }
+  .btn-outline:hover { background: rgba(0,212,170,.1); }
+
+  #app { display: none; }
+
+  .toolbar {
+    background: var(--bg2);
+    border-bottom: 1px solid var(--border);
+    padding: 12px 20px;
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    flex-wrap: wrap;
+  }
+
+  .toolbar-file {
+    font-size: 13px;
+    color: var(--accent);
+    font-family: var(--mono);
+    background: rgba(0,212,170,.08);
+    padding: 4px 10px;
+    border-radius: 6px;
+  }
+
+  .toolbar-spacer { flex: 1; }
+
+  .search-box {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 12px;
+    color: var(--text);
+    font-size: 13px;
+    width: 200px;
+    outline: none;
+  }
+  .search-box:focus { border-color: var(--accent); }
+
+  select.filter-sel {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 6px 10px;
+    color: var(--text);
+    font-size: 13px;
+    outline: none;
+    cursor: pointer;
+  }
+  select.filter-sel:focus { border-color: var(--accent); }
+
+  .stats-bar {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+    gap: 1px;
+    background: var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+
+  .stat-card {
+    background: var(--bg2);
+    padding: 14px 20px;
+  }
+
+  .stat-label { font-size: 11px; color: var(--text3); text-transform: uppercase; letter-spacing: .8px; }
+  .stat-value { font-size: 22px; font-weight: 600; margin-top: 4px; font-family: var(--mono); }
+  .stat-sub { font-size: 11px; color: var(--text2); margin-top: 2px; }
+  .stat-value.green { color: var(--green); }
+  .stat-value.blue { color: var(--blue); }
+  .stat-value.orange { color: var(--orange); }
+
+  .main-layout {
+    display: flex;
+    height: calc(100vh - 175px);
+    overflow: hidden;
+  }
+
+  .table-panel {
+    flex: 1;
+    overflow: auto;
+  }
+
+  .detail-panel {
+    width: 300px;
+    background: var(--bg2);
+    border-left: 1px solid var(--border);
+    overflow-y: auto;
+    flex-shrink: 0;
+    display: none;
+  }
+  .detail-panel.open { display: block; }
+
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-family: var(--mono);
+    font-size: 12px;
+  }
+
+  thead tr {
+    background: var(--bg3);
+    position: sticky; top: 0; z-index: 10;
+  }
+
+  th {
+    padding: 10px 12px;
+    text-align: left;
+    font-size: 11px;
+    color: var(--text2);
+    text-transform: uppercase;
+    letter-spacing: .5px;
+    border-bottom: 1px solid var(--border);
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+  }
+  th:hover { color: var(--accent); }
+  th.sorted { color: var(--accent); }
+
+  td {
+    padding: 8px 12px;
+    border-bottom: 1px solid rgba(46,46,56,.6);
+    white-space: nowrap;
+  }
+
+  tr:hover td { background: rgba(255,255,255,.02); cursor: pointer; }
+  tr.selected td { background: rgba(0,212,170,.06); }
+
+  .id-cell {
+    color: var(--text3);
+    font-size: 11px;
+  }
+
+  .coord-cell { color: #a0c4ff; }
+  .dim-cell { color: #c9a0ff; }
+
+  .algo-badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 4px;
+    font-size: 11px;
+    font-weight: 600;
+  }
+  .algo-std { background: rgba(0,212,170,.15); color: var(--green); }
+  .algo-inv { background: rgba(255,107,53,.15); color: var(--orange); }
+  .algo-spe { background: rgba(0,153,255,.15); color: var(--blue); }
+
+  .bright-bar {
+    display: inline-block;
+    height: 8px;
+    border-radius: 2px;
+    vertical-align: middle;
+    margin-right: 6px;
+  }
+
+  .detail-header {
+    padding: 16px 18px 12px;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .detail-header h3 { font-size: 14px; font-weight: 600; }
+
+  .close-btn {
+    background: none; border: none;
+    color: var(--text3); font-size: 18px;
+    cursor: pointer; padding: 2px 6px;
+    border-radius: 4px;
+  }
+  .close-btn:hover { color: var(--text); background: var(--bg3); }
+
+  .detail-section {
+    padding: 12px 18px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .detail-section h4 {
+    font-size: 10px;
+    text-transform: uppercase;
+    letter-spacing: .8px;
+    color: var(--text3);
+    margin-bottom: 10px;
+  }
+
+  .detail-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    padding: 4px 0;
+  }
+
+  .detail-key { color: var(--text2); font-size: 12px; }
+  .detail-val { font-family: var(--mono); font-size: 12px; color: var(--text); }
+  .detail-val.accent { color: var(--accent); }
+  .detail-val.blue { color: var(--blue); }
+  .detail-val.orange { color: var(--orange); }
+
+  .minimap-canvas {
+    display: block;
+    margin: 10px auto;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+  }
+
+  .progress-overlay {
+    position: fixed; inset: 0;
+    background: rgba(14,14,16,.85);
+    display: flex; flex-direction: column;
+    align-items: center; justify-content: center;
+    z-index: 100;
+  }
+
+  .progress-bar-outer {
+    width: 300px;
+    height: 4px;
+    background: var(--border);
+    border-radius: 2px;
+    margin-top: 16px;
+    overflow: hidden;
+  }
+  .progress-bar-inner {
+    height: 100%;
+    background: var(--accent);
+    border-radius: 2px;
+    transition: width .1s;
+    width: 0%;
+  }
+
+  .progress-text { color: var(--text2); font-size: 13px; margin-top: 10px; }
+
+  .export-btn {
+    padding: 7px 16px;
+    font-size: 12px;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: var(--bg3);
+    color: var(--text2);
+    cursor: pointer;
+    transition: .15s;
+  }
+  .export-btn:hover { color: var(--text); border-color: var(--accent); }
+
+  ::-webkit-scrollbar { width: 6px; height: 6px; }
+  ::-webkit-scrollbar-track { background: transparent; }
+  ::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+  ::-webkit-scrollbar-thumb:hover { background: #44445a; }
+
+  .no-results {
+    text-align: center;
+    padding: 60px 20px;
+    color: var(--text3);
+    font-family: var(--mono);
+  }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-icon">🔬</div>
+  <div>
+    <h1>AOI Recipe Viewer</h1>
+    <p>AOI 二進位 .RCP 設定檔解析工具</p>
+  </div>
+</div>
+
+<div id="dropScreen">
+  <div class="drop-zone" id="dropZone">
+    <div class="drop-icon">📂</div>
+    <h2>拖曳 .RCP 檔案至此</h2>
+    <p>支援 AOI 檢查軟體的二進位 Recipe 設定檔 (.RCP)</p>
+    <button class="btn" onclick="document.getElementById('fileInput').click()">選擇檔案</button>
+    <input type="file" id="fileInput" accept=".rcp,.RCP">
+  </div>
+</div>
+
+<div id="app">
+  <div class="toolbar">
+    <span class="toolbar-file" id="fileName">—</span>
+    <div class="toolbar-spacer"></div>
+    <input class="search-box" id="searchBox" placeholder="搜尋 (ID / 座標 / 亮度)..." />
+    <select class="filter-sel" id="algoFilter">
+      <option value="">所有演算法</option>
+      <option value="28">28 標準</option>
+      <option value="-28">-28 反向</option>
+      <option value="-10">-10 特殊A</option>
+      <option value="-20">-20 特殊B</option>
+      <option value="-1000">-1000 特殊C</option>
+    </select>
+    <button class="export-btn" onclick="exportCSV()">⬇ 匯出 CSV</button>
+    <button class="export-btn" onclick="exportTXT()">⬇ 匯出 TXT</button>
+  </div>
+
+  <div class="stats-bar" id="statsBar"></div>
+
+  <div class="main-layout">
+    <div class="table-panel" id="tablePanel">
+      <table>
+        <thead>
+          <tr>
+            <th onclick="sortBy('seq')"># <span id="sort-seq"></span></th>
+            <th onclick="sortBy('x')">X (um) <span id="sort-x"></span></th>
+            <th onclick="sortBy('y')">Y (um) <span id="sort-y"></span></th>
+            <th onclick="sortBy('w')">W (um) <span id="sort-w"></span></th>
+            <th onclick="sortBy('h')">H (um) <span id="sort-h"></span></th>
+            <th>X (mm)</th>
+            <th>Y (mm)</th>
+            <th onclick="sortBy('algo')">演算法 <span id="sort-algo"></span></th>
+            <th onclick="sortBy('brightness')">亮度偏移 <span id="sort-brightness"></span></th>
+            <th>閾值 Hi</th>
+            <th>閾值 Lo</th>
+            <th>R面積Min</th>
+            <th>G面積Min</th>
+            <th>B面積Min</th>
+            <th>R面積Max</th>
+            <th>G面積Max</th>
+            <th>B面積Max</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody"></tbody>
+      </table>
+      <div class="no-results" id="noResults" style="display:none">無符合條件的元件</div>
+    </div>
+
+    <div class="detail-panel" id="detailPanel">
+      <div class="detail-header">
+        <h3 id="detailTitle">元件詳細資訊</h3>
+        <button class="close-btn" onclick="closeDetail()">✕</button>
+      </div>
+      <canvas class="minimap-canvas" id="minimapCanvas" width="264" height="160"></canvas>
+      <div id="detailContent"></div>
+    </div>
+  </div>
+</div>
+
+<div class="progress-overlay" id="progressOverlay" style="display:none">
+  <div style="font-size:16px;font-weight:600;">解析中...</div>
+  <div class="progress-bar-outer"><div class="progress-bar-inner" id="progressBar"></div></div>
+  <div class="progress-text" id="progressText">讀取檔案</div>
+</div>
+
+<script>
+const HEADER_OFFSET = 0x7f6c;
+const RECORD_START  = 0x811c;
+const RECORD_SIZE   = 428;
+const TOTAL_RECORDS = 842;
+
+let allRecords = [];
+let filtered   = [];
+let sortKey    = 'seq';
+let sortAsc    = true;
+let selectedRow = null;
+let globalHeader = {};
+
+function ri32(view, offset) {
+  return view.getInt32(offset, true);
+}
+
+async function parseRCP(buffer) {
+  const view = new DataView(buffer);
+  const total = Math.min(TOTAL_RECORDS, Math.floor((buffer.byteLength - RECORD_START) / RECORD_SIZE));
+
+  globalHeader = {
+    count:      ri32(view, HEADER_OFFSET),
+    boardX:     ri32(view, HEADER_OFFSET + 24),
+    boardY:     ri32(view, HEADER_OFFSET + 28),
+    extra1:     ri32(view, HEADER_OFFSET + 4),
+    extra2:     ri32(view, HEADER_OFFSET + 12),
+    extra3:     ri32(view, HEADER_OFFSET + 20),
+    extra4:     ri32(view, HEADER_OFFSET + 32),
+  };
+
+  const records = [];
+  for (let i = 0; i < total; i++) {
+    const base = RECORD_START + i * RECORD_SIZE;
+    const r = {
+      seq:        i + 1,
+      id:         ri32(view, base + 12),
+      x:          ri32(view, base + 16),
+      y:          ri32(view, base + 20),
+      w:          ri32(view, base + 24),
+      h:          ri32(view, base + 28),
+      algo:       ri32(view, base + 64),
+      thresh_hi:  ri32(view, base + 72),
+      thresh_lo:  ri32(view, base + 76),
+      brightness: ri32(view, base + 80),
+      param1:     ri32(view, base + 84),
+      param2:     ri32(view, base + 88),
+      area_r_min: ri32(view, base + 92),
+      area_g_min: ri32(view, base + 96),
+      area_b_min: ri32(view, base + 100),
+      area_r_max: ri32(view, base + 108),
+      area_g_max: ri32(view, base + 112),
+      area_b_max: ri32(view, base + 116),
+      flags:      Array.from({length:8}, (_,j) => ri32(view, base + 124 + j*4)),
+    };
+    records.push(r);
+    if (i % 100 === 0) {
+      document.getElementById('progressBar').style.width = (i/total*100).toFixed(0) + '%';
+      document.getElementById('progressText').textContent = `已解析 ${i} / ${total} 筆`;
+      await new Promise(r => setTimeout(r, 0));
+    }
+  }
+  return records;
+}
+
+function algoLabel(v) {
+  if (v === 28)    return ['std',  '28 標準'];
+  if (v === -28)   return ['inv',  '-28 反向'];
+  if (v === -10)   return ['spe',  '-10 特A'];
+  if (v === -20)   return ['spe',  '-20 特B'];
+  if (v === -1000) return ['spe',  '-1000 特C'];
+  return ['spe', String(v)];
+}
+
+function brightColor(b) {
+  if (b <= -100) return '#ff4d4d';
+  if (b <= -60)  return '#ff9933';
+  if (b <= -20)  return '#ffdd33';
+  return '#66ff99';
+}
+
+function renderStats() {
+  const xs = allRecords.map(r=>r.x), ys = allRecords.map(r=>r.y);
+  const ws = allRecords.map(r=>r.w), hs = allRecords.map(r=>r.h);
+  const algoC = {};
+  allRecords.forEach(r=>{ algoC[r.algo] = (algoC[r.algo]||0)+1; });
+  document.getElementById('statsBar').innerHTML = `
+    <div class="stat-card"><div class="stat-label">元件總數</div><div class="stat-value green">${allRecords.length}</div><div class="stat-sub">components</div></div>
+    <div class="stat-card"><div class="stat-label">板面寬</div><div class="stat-value blue">${(globalHeader.boardX/1000).toFixed(2)}</div><div class="stat-sub">mm (X)</div></div>
+    <div class="stat-card"><div class="stat-label">板面高</div><div class="stat-value blue">${(globalHeader.boardY/1000).toFixed(2) || (Math.max(...ys)/1000).toFixed(2)}</div><div class="stat-sub">mm (Y)</div></div>
+    <div class="stat-card"><div class="stat-label">演算法 28</div><div class="stat-value">${algoC[28]||0}</div><div class="stat-sub">標準檢查</div></div>
+    <div class="stat-card"><div class="stat-label">演算法 -28</div><div class="stat-value orange">${algoC[-28]||0}</div><div class="stat-sub">反向檢查</div></div>
+    <div class="stat-card"><div class="stat-label">元件寬範圍</div><div class="stat-value" style="font-size:14px">${(Math.min(...ws)/1000).toFixed(2)}~${(Math.max(...ws)/1000).toFixed(2)}</div><div class="stat-sub">mm</div></div>
+  `;
+}
+
+function renderTable() {
+  const tbody = document.getElementById('tableBody');
+  const noRes = document.getElementById('noResults');
+
+  if (filtered.length === 0) {
+    tbody.innerHTML = '';
+    noRes.style.display = '';
+    return;
+  }
+  noRes.style.display = 'none';
+
+  const rows = filtered.map(r => {
+    const [cls, label] = algoLabel(r.algo);
+    const bc = brightColor(r.brightness);
+    const barW = Math.min(40, Math.max(4, Math.abs(r.brightness) / 4));
+    return `<tr onclick="selectRow(${r.seq})">
+      <td class="id-cell">${r.seq}</td>
+      <td class="coord-cell">${r.x.toLocaleString()}</td>
+      <td class="coord-cell">${r.y.toLocaleString()}</td>
+      <td class="dim-cell">${r.w.toLocaleString()}</td>
+      <td class="dim-cell">${r.h.toLocaleString()}</td>
+      <td style="color:var(--text2)">${(r.x/1000).toFixed(3)}</td>
+      <td style="color:var(--text2)">${(r.y/1000).toFixed(3)}</td>
+      <td><span class="algo-badge algo-${cls}">${label}</span></td>
+      <td><span class="bright-bar" style="width:${barW}px;background:${bc}"></span>${r.brightness}</td>
+      <td>${r.thresh_hi.toLocaleString()}</td>
+      <td>${r.thresh_lo.toLocaleString()}</td>
+      <td>${r.area_r_min}</td>
+      <td>${r.area_g_min}</td>
+      <td>${r.area_b_min}</td>
+      <td>${r.area_r_max}</td>
+      <td>${r.area_g_max}</td>
+      <td>${r.area_b_max}</td>
+    </tr>`;
+  }).join('');
+  tbody.innerHTML = rows;
+}
+
+function applyFilters() {
+  const q     = document.getElementById('searchBox').value.trim().toLowerCase();
+  const algo  = document.getElementById('algoFilter').value;
+
+  filtered = allRecords.filter(r => {
+    if (algo && String(r.algo) !== algo) return false;
+    if (q) {
+      const hay = `${r.seq} ${r.x} ${r.y} ${r.w} ${r.h} ${r.brightness} ${r.algo}`;
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+
+  filtered.sort((a,b) => {
+    const va = a[sortKey], vb = b[sortKey];
+    return sortAsc ? va-vb : vb-va;
+  });
+
+  renderTable();
+}
+
+function sortBy(key) {
+  if (sortKey === key) sortAsc = !sortAsc;
+  else { sortKey = key; sortAsc = true; }
+  document.querySelectorAll('[id^=sort-]').forEach(el => el.textContent = '');
+  const el = document.getElementById('sort-'+key);
+  if (el) el.textContent = sortAsc ? ' ▲' : ' ▼';
+  applyFilters();
+}
+
+function selectRow(seq) {
+  const r = allRecords.find(x => x.seq === seq);
+  if (!r) return;
+
+  document.querySelectorAll('tr.selected').forEach(tr => tr.classList.remove('selected'));
+  const rows = document.querySelectorAll('#tableBody tr');
+  const idx  = filtered.findIndex(x => x.seq === seq);
+  if (rows[idx]) rows[idx].classList.add('selected');
+
+  const panel = document.getElementById('detailPanel');
+  panel.classList.add('open');
+  document.getElementById('detailTitle').textContent = `元件 #${r.seq}`;
+
+  const [,alabel] = algoLabel(r.algo);
+  document.getElementById('detailContent').innerHTML = `
+    <div class="detail-section">
+      <h4>位置 / 尺寸</h4>
+      <div class="detail-row"><span class="detail-key">X</span><span class="detail-val accent">${r.x.toLocaleString()} um</span></div>
+      <div class="detail-row"><span class="detail-key">Y</span><span class="detail-val accent">${r.y.toLocaleString()} um</span></div>
+      <div class="detail-row"><span class="detail-key">X (mm)</span><span class="detail-val">${(r.x/1000).toFixed(3)}</span></div>
+      <div class="detail-row"><span class="detail-key">Y (mm)</span><span class="detail-val">${(r.y/1000).toFixed(3)}</span></div>
+      <div class="detail-row"><span class="detail-key">寬 W</span><span class="detail-val blue">${r.w.toLocaleString()} um</span></div>
+      <div class="detail-row"><span class="detail-key">高 H</span><span class="detail-val blue">${r.h.toLocaleString()} um</span></div>
+    </div>
+    <div class="detail-section">
+      <h4>檢查參數</h4>
+      <div class="detail-row"><span class="detail-key">演算法</span><span class="detail-val orange">${alabel} (${r.algo})</span></div>
+      <div class="detail-row"><span class="detail-key">亮度偏移</span><span class="detail-val" style="color:${brightColor(r.brightness)}">${r.brightness}</span></div>
+      <div class="detail-row"><span class="detail-key">閾值 Hi</span><span class="detail-val">${r.thresh_hi.toLocaleString()}</span></div>
+      <div class="detail-row"><span class="detail-key">閾值 Lo</span><span class="detail-val">${r.thresh_lo.toLocaleString()}</span></div>
+      <div class="detail-row"><span class="detail-key">Param1</span><span class="detail-val">${r.param1}</span></div>
+      <div class="detail-row"><span class="detail-key">Param2</span><span class="detail-val">${r.param2}</span></div>
+    </div>
+    <div class="detail-section">
+      <h4>RGB 面積範圍</h4>
+      <div class="detail-row"><span class="detail-key">R Min</span><span class="detail-val" style="color:#ff6b6b">${r.area_r_min}</span></div>
+      <div class="detail-row"><span class="detail-key">G Min</span><span class="detail-val" style="color:#6bff8e">${r.area_g_min}</span></div>
+      <div class="detail-row"><span class="detail-key">B Min</span><span class="detail-val" style="color:#6ba8ff">${r.area_b_min}</span></div>
+      <div class="detail-row"><span class="detail-key">R Max</span><span class="detail-val" style="color:#ff6b6b">${r.area_r_max}</span></div>
+      <div class="detail-row"><span class="detail-key">G Max</span><span class="detail-val" style="color:#6bff8e">${r.area_g_max}</span></div>
+      <div class="detail-row"><span class="detail-key">B Max</span><span class="detail-val" style="color:#6ba8ff">${r.area_b_max}</span></div>
+    </div>
+    <div class="detail-section">
+      <h4>旗標 (Flags)</h4>
+      <div style="font-family:var(--mono);font-size:11px;color:var(--text2);word-break:break-all;">[${r.flags.join(', ')}]</div>
+    </div>
+  `;
+
+  drawMinimap(r);
+}
+
+function drawMinimap(highlight) {
+  const canvas = document.getElementById('minimapCanvas');
+  const ctx = canvas.getContext('2d');
+  const W = canvas.width, H = canvas.height;
+  const pad = 8;
+
+  const xs = allRecords.map(r=>r.x), ys = allRecords.map(r=>r.y);
+  const minX = Math.min(...xs), maxX = Math.max(...xs);
+  const minY = Math.min(...ys), maxY = Math.max(...ys);
+  const rangeX = maxX - minX || 1, rangeY = maxY - minY || 1;
+
+  const tx = x => pad + (x - minX) / rangeX * (W - pad*2);
+  const ty = y => pad + (y - minY) / rangeY * (H - pad*2);
+
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = '#1e1e24';
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.fillStyle = 'rgba(0,212,170,0.15)';
+  allRecords.forEach(r => {
+    ctx.fillRect(tx(r.x)-1, ty(r.y)-1, 2, 2);
+  });
+
+  ctx.fillStyle = '#ff6b35';
+  const px = tx(highlight.x), py = ty(highlight.y);
+  ctx.beginPath();
+  ctx.arc(px, py, 4, 0, Math.PI*2);
+  ctx.fill();
+  ctx.strokeStyle = '#ff6b35';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(px-8, py); ctx.lineTo(px+8, py);
+  ctx.moveTo(px, py-8); ctx.lineTo(px, py+8);
+  ctx.stroke();
+}
+
+function closeDetail() {
+  document.getElementById('detailPanel').classList.remove('open');
+  document.querySelectorAll('tr.selected').forEach(tr => tr.classList.remove('selected'));
+}
+
+function exportCSV() {
+  const hdr = 'seq,x_um,y_um,w_um,h_um,x_mm,y_mm,algo,brightness,thresh_hi,thresh_lo,area_r_min,area_g_min,area_b_min,area_r_max,area_g_max,area_b_max,param1,param2';
+  const rows = filtered.map(r =>
+    `${r.seq},${r.x},${r.y},${r.w},${r.h},${(r.x/1000).toFixed(3)},${(r.y/1000).toFixed(3)},${r.algo},${r.brightness},${r.thresh_hi},${r.thresh_lo},${r.area_r_min},${r.area_g_min},${r.area_b_min},${r.area_r_max},${r.area_g_max},${r.area_b_max},${r.param1},${r.param2}`
+  );
+  download('recipe_export.csv', [hdr, ...rows].join('\n'), 'text/csv');
+}
+
+function exportTXT() {
+  const header = [
+    '=' .repeat(100),
+    'AOI Recipe 解析報告',
+    '=' .repeat(100),
+    `元件總數: ${allRecords.length}`,
+    `板面X: ${globalHeader.boardX} um = ${(globalHeader.boardX/1000).toFixed(3)} mm`,
+    `板面Y: ${globalHeader.boardY} um`,
+    '',
+    `${'#'.padStart(5)} ${'X(um)'.padStart(8)} ${'Y(um)'.padStart(8)} ${'W(um)'.padStart(7)} ${'H(um)'.padStart(7)} ${'Algo'.padStart(6)} ${'Bright'.padStart(7)} ${'ThrHi'.padStart(7)} ${'ThrLo'.padStart(7)} ${'RMin'.padStart(5)} ${'GMin'.padStart(5)} ${'BMin'.padStart(5)}`,
+    '-'.repeat(90),
+    ...filtered.map(r =>
+      `${String(r.seq).padStart(5)} ${String(r.x).padStart(8)} ${String(r.y).padStart(8)} ${String(r.w).padStart(7)} ${String(r.h).padStart(7)} ${String(r.algo).padStart(6)} ${String(r.brightness).padStart(7)} ${String(r.thresh_hi).padStart(7)} ${String(r.thresh_lo).padStart(7)} ${String(r.area_r_min).padStart(5)} ${String(r.area_g_min).padStart(5)} ${String(r.area_b_min).padStart(5)}`
+    )
+  ].join('\n');
+  download('recipe_report.txt', header, 'text/plain');
+}
+
+function download(name, content, mime) {
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([content], {type: mime}));
+  a.download = name;
+  a.click();
+}
+
+async function loadFile(file) {
+  if (!file) return;
+  document.getElementById('progressOverlay').style.display = 'flex';
+  document.getElementById('progressBar').style.width = '0%';
+  document.getElementById('progressText').textContent = '讀取檔案...';
+
+  const buffer = await file.arrayBuffer();
+
+  document.getElementById('progressText').textContent = '解析記錄...';
+  allRecords = await parseRCP(buffer);
+  filtered = [...allRecords];
+
+  document.getElementById('progressOverlay').style.display = 'none';
+  document.getElementById('dropScreen').style.display = 'none';
+  document.getElementById('app').style.display = 'block';
+  document.getElementById('fileName').textContent = file.name;
+
+  renderStats();
+  applyFilters();
+}
+
+document.getElementById('fileInput').addEventListener('change', e => loadFile(e.target.files[0]));
+document.getElementById('searchBox').addEventListener('input', applyFilters);
+document.getElementById('algoFilter').addEventListener('change', applyFilters);
+
+const dz = document.getElementById('dropZone');
+dz.addEventListener('dragover', e => { e.preventDefault(); dz.classList.add('dragover'); });
+dz.addEventListener('dragleave', () => dz.classList.remove('dragover'));
+dz.addEventListener('drop', e => {
+  e.preventDefault();
+  dz.classList.remove('dragover');
+  loadFile(e.dataTransfer.files[0]);
+});
+dz.addEventListener('click', () => document.getElementById('fileInput').click());
+</script>
+</body>
+</html>

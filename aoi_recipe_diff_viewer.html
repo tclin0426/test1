@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AOI Recipe 比對工具</title>
+<style>
+  :root {
+    --bg: #0f1117;
+    --bg2: #161b27;
+    --bg3: #1e2536;
+    --panel: #1a2030;
+    --border: rgba(99,120,180,0.18);
+    --border2: rgba(99,120,180,0.35);
+    --text: #d0d8f0;
+    --text2: #8090b8;
+    --text3: #4a5578;
+    --accent: #4f8ef7;
+    --accent2: #3a6fd6;
+    --del: #e05a5a;
+    --del-bg: rgba(224,90,90,0.10);
+    --add: #4ec994;
+    --add-bg: rgba(78,201,148,0.10);
+    --warn: #f0b94a;
+    --warn-bg: rgba(240,185,74,0.10);
+    --same: rgba(78,201,148,0.07);
+    --font-mono: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+    --radius: 8px;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 12px;
+    min-height: 100vh;
+  }
+
+  /* ─── top bar ─── */
+  .topbar {
+    background: var(--bg2);
+    border-bottom: 1px solid var(--border);
+    padding: 0 20px;
+    height: 56px;
+    display: flex;
+    align-items: center;
+    gap: 16px;
+    position: sticky;
+    top: 0;
+    z-index: 100;
+  }
+  .logo {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--accent);
+    letter-spacing: 0.05em;
+    white-space: nowrap;
+  }
+  .logo span { color: var(--text2); font-weight: 400; }
+  .topbar-actions { display: flex; gap: 10px; margin-left: auto; align-items: center; }
+  .btn {
+    background: transparent;
+    border: 1px solid var(--border2);
+    color: var(--text);
+    padding: 6px 14px;
+    border-radius: var(--radius);
+    cursor: pointer;
+    font-family: var(--font-mono);
+    font-size: 11px;
+    transition: background 0.15s, border-color 0.15s;
+    white-space: nowrap;
+  }
+  .btn:hover { background: rgba(79,142,247,0.12); border-color: var(--accent); color: var(--accent); }
+  .btn.primary { background: var(--accent2); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: var(--accent); }
+  .btn:disabled { opacity: 0.35; cursor: not-allowed; }
+  .badge {
+    font-size: 10px;
+    padding: 2px 8px;
+    border-radius: 99px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+  }
+  .badge-diff { background: var(--warn-bg); color: var(--warn); border: 1px solid rgba(240,185,74,0.3); }
+  .badge-same { background: var(--add-bg); color: var(--add); border: 1px solid rgba(78,201,148,0.3); }
+
+  /* ─── upload zone ─── */
+  #upload-zone {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    min-height: calc(100vh - 56px);
+    padding: 40px 20px;
+  }
+  .upload-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 24px;
+    width: 100%;
+    max-width: 760px;
+  }
+  .drop-card {
+    border: 1.5px dashed var(--border2);
+    border-radius: 12px;
+    padding: 40px 24px;
+    text-align: center;
+    cursor: pointer;
+    transition: border-color 0.2s, background 0.2s;
+    background: var(--panel);
+    position: relative;
+  }
+  .drop-card:hover, .drop-card.drag { border-color: var(--accent); background: rgba(79,142,247,0.06); }
+  .drop-card.loaded { border-style: solid; border-color: var(--add); background: var(--add-bg); }
+  .drop-icon { font-size: 32px; margin-bottom: 12px; }
+  .drop-title { font-size: 13px; color: var(--text); margin-bottom: 6px; font-weight: 600; }
+  .drop-sub { font-size: 11px; color: var(--text2); line-height: 1.6; }
+  .drop-filename { font-size: 12px; color: var(--add); margin-top: 8px; word-break: break-all; }
+  .drop-card input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+  .upload-compare-btn {
+    margin-top: 28px;
+    padding: 12px 40px;
+    font-size: 13px;
+    font-weight: 700;
+  }
+  .upload-hint { font-size: 11px; color: var(--text3); margin-top: 12px; }
+
+  /* ─── main viewer ─── */
+  #viewer { display: none; flex-direction: column; height: calc(100vh - 56px); overflow: hidden; }
+
+  /* stats bar */
+  .stats-bar {
+    background: var(--bg2);
+    border-bottom: 1px solid var(--border);
+    padding: 10px 20px;
+    display: flex;
+    gap: 20px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+  .stat-item { display: flex; align-items: center; gap: 6px; font-size: 11px; color: var(--text2); }
+  .stat-dot { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+  .stat-val { color: var(--text); font-weight: 600; }
+
+  /* column headers */
+  .col-headers {
+    display: grid;
+    grid-template-columns: 1fr 1fr 260px;
+    gap: 0;
+    background: var(--bg3);
+    border-bottom: 1px solid var(--border);
+    flex-shrink: 0;
+  }
+  .col-hdr {
+    padding: 10px 16px;
+    font-size: 11px;
+    font-weight: 700;
+    color: var(--text2);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    border-right: 1px solid var(--border);
+  }
+  .col-hdr:last-child { border-right: none; }
+  .col-hdr .file-name { color: var(--accent); font-size: 12px; text-transform: none; letter-spacing: 0; display: block; margin-top: 2px; font-weight: 600; }
+
+  /* filter bar */
+  .filter-bar {
+    display: flex;
+    gap: 8px;
+    padding: 8px 16px;
+    background: var(--bg2);
+    border-bottom: 1px solid var(--border);
+    align-items: center;
+    flex-shrink: 0;
+    flex-wrap: wrap;
+  }
+  .filter-label { font-size: 11px; color: var(--text2); margin-right: 4px; }
+  .filter-btn {
+    font-size: 11px;
+    padding: 4px 10px;
+    border-radius: 99px;
+    border: 1px solid var(--border);
+    background: transparent;
+    color: var(--text2);
+    cursor: pointer;
+    font-family: var(--font-mono);
+    transition: all 0.15s;
+  }
+  .filter-btn.active { background: var(--accent2); border-color: var(--accent); color: #fff; }
+  .filter-btn:hover:not(.active) { border-color: var(--accent); color: var(--accent); }
+  .search-wrap { margin-left: auto; }
+  .search-input {
+    background: var(--bg3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    color: var(--text);
+    font-family: var(--font-mono);
+    font-size: 11px;
+    padding: 4px 10px;
+    width: 180px;
+  }
+  .search-input::placeholder { color: var(--text3); }
+  .search-input:focus { outline: none; border-color: var(--accent); }
+
+  /* table area */
+  .table-wrap {
+    flex: 1;
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+  .diff-table {
+    width: 100%;
+    border-collapse: collapse;
+    table-layout: fixed;
+  }
+  .diff-table colgroup col:nth-child(1) { width: calc(50% - 130px); }
+  .diff-table colgroup col:nth-child(2) { width: calc(50% - 130px); }
+  .diff-table colgroup col:nth-child(3) { width: 260px; }
+
+  .diff-table thead th {
+    background: var(--bg3);
+    padding: 8px 10px;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.07em;
+    text-transform: uppercase;
+    color: var(--text3);
+    text-align: left;
+    border-bottom: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    position: sticky;
+    top: 0;
+    z-index: 5;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .diff-table thead th:last-child { border-right: none; }
+
+  .diff-table tbody tr { border-bottom: 1px solid var(--border); }
+  .diff-table tbody tr:hover { background: rgba(79,142,247,0.04); }
+  .diff-table tbody td {
+    padding: 5px 10px;
+    font-size: 11px;
+    color: var(--text2);
+    border-right: 1px solid var(--border);
+    vertical-align: middle;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .diff-table tbody td:last-child { border-right: none; }
+
+  /* row states */
+  tr.row-diff td { background: var(--warn-bg) !important; }
+  tr.row-diff .diff-label { background: var(--bg); }
+  tr.row-same td { }
+
+  /* cell highlighting */
+  .cell-changed { color: var(--warn) !important; font-weight: 600; }
+  .cell-ref { color: var(--text) !important; }
+  .cell-id { color: var(--text3) !important; font-size: 10px; text-align: right; padding-right: 4px; }
+
+  /* diff summary column */
+  .diff-summary { display: flex; flex-direction: column; gap: 3px; }
+  .diff-field {
+    display: flex;
+    gap: 6px;
+    align-items: baseline;
+    font-size: 10px;
+  }
+  .diff-field-name { color: var(--text3); min-width: 56px; flex-shrink: 0; }
+  .diff-arrow { color: var(--text3); }
+  .diff-old { color: var(--del); text-decoration: line-through; }
+  .diff-new { color: var(--add); font-weight: 600; }
+  .same-mark { color: var(--add); font-size: 10px; }
+
+  /* section header rows */
+  tr.section-row td {
+    background: var(--bg3) !important;
+    color: var(--accent);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 6px 10px;
+    border-bottom: 1px solid var(--border2);
+  }
+
+  /* scrollbar */
+  .table-wrap::-webkit-scrollbar { width: 6px; }
+  .table-wrap::-webkit-scrollbar-track { background: var(--bg); }
+  .table-wrap::-webkit-scrollbar-thumb { background: var(--border2); border-radius: 3px; }
+  .table-wrap::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+
+  /* loading */
+  #loading {
+    display: none;
+    align-items: center;
+    justify-content: center;
+    height: calc(100vh - 56px);
+    flex-direction: column;
+    gap: 16px;
+  }
+  .spinner {
+    width: 36px; height: 36px;
+    border: 2px solid var(--border2);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.7s linear infinite;
+  }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading-text { color: var(--text2); font-size: 12px; }
+
+  .no-data { color: var(--text3); font-style: italic; padding: 8px 10px; }
+  .count-badge {
+    display: inline-block;
+    background: var(--bg3);
+    color: var(--text2);
+    border-radius: 99px;
+    padding: 1px 7px;
+    font-size: 10px;
+    margin-left: 6px;
+  }
+</style>
+</head>
+<body>
+
+<!-- TOP BAR -->
+<div class="topbar">
+  <div class="logo">AOI<span>.diff</span></div>
+  <div id="topbar-info" style="display:none; gap:10px; align-items:center; flex-wrap:wrap;" class="topbar-actions">
+    <span id="badge-diff" class="badge badge-diff"></span>
+    <span id="badge-same" class="badge badge-same"></span>
+  </div>
+  <div class="topbar-actions">
+    <button class="btn" id="btn-reset">重新載入</button>
+    <button class="btn primary" id="btn-export" disabled>匯出差異報告</button>
+  </div>
+</div>
+
+<!-- UPLOAD -->
+<div id="upload-zone">
+  <div class="upload-grid">
+    <div class="drop-card" id="drop-a" onclick="document.getElementById('file-a').click()">
+      <div class="drop-icon">📂</div>
+      <div class="drop-title">Recipe 檔案 A（參考檔）</div>
+      <div class="drop-sub">點擊或拖拉 .RCP 檔案<br>作為比對基準</div>
+      <div class="drop-filename" id="name-a"></div>
+      <input type="file" id="file-a" accept=".rcp,.RCP" style="position:absolute;inset:0;opacity:0;cursor:pointer;">
+    </div>
+    <div class="drop-card" id="drop-b" onclick="document.getElementById('file-b').click()">
+      <div class="drop-icon">📂</div>
+      <div class="drop-title">Recipe 檔案 B（比對檔）</div>
+      <div class="drop-sub">點擊或拖拉 .RCP 檔案<br>與 A 進行比對</div>
+      <div class="drop-filename" id="name-b"></div>
+      <input type="file" id="file-b" accept=".rcp,.RCP" style="position:absolute;inset:0;opacity:0;cursor:pointer;">
+    </div>
+  </div>
+  <button class="btn primary upload-compare-btn" id="btn-compare" disabled>開始比對</button>
+  <div class="upload-hint">支援 AOI 設備 .RCP 格式（固定長度二進位 Recipe 檔）</div>
+</div>
+
+<!-- LOADING -->
+<div id="loading">
+  <div class="spinner"></div>
+  <div class="loading-text" id="loading-text">正在解析檔案...</div>
+</div>
+
+<!-- VIEWER -->
+<div id="viewer">
+  <div class="stats-bar" id="stats-bar"></div>
+  <div class="filter-bar">
+    <span class="filter-label">顯示：</span>
+    <button class="filter-btn active" data-filter="all">全部</button>
+    <button class="filter-btn" data-filter="diff">僅差異</button>
+    <button class="filter-btn" data-filter="same">僅相同</button>
+    <div class="search-wrap">
+      <input type="text" class="search-input" id="search-input" placeholder="搜尋元件編號...">
+    </div>
+  </div>
+  <div class="col-headers">
+    <div class="col-hdr">檔案 A（參考）<span class="file-name" id="hdr-name-a"></span></div>
+    <div class="col-hdr">檔案 B（比對）<span class="file-name" id="hdr-name-b"></span></div>
+    <div class="col-hdr">差異說明</div>
+  </div>
+  <div class="table-wrap">
+    <table class="diff-table" id="diff-table">
+      <colgroup><col><col><col></colgroup>
+      <thead>
+        <tr>
+          <th>#</th><th>#</th><th></th>
+        </tr>
+      </thead>
+      <tbody id="diff-body"></tbody>
+    </table>
+  </div>
+</div>
+
+<script>
+// ══════════════════════════════════════════════════
+//  PARSER
+// ══════════════════════════════════════════════════
+const RECORD_SIZE  = 428;
+const RECORD_START = 0x811c;
+const HEADER_BASE  = 0x7f6c;
+
+function readI32(buf, offset) {
+  const b = new DataView(buf);
+  return b.getInt32(offset, true);
+}
+
+function parseRCP(buf) {
+  const totalRecords = readI32(buf, HEADER_BASE + 0);
+  const boardX       = readI32(buf, HEADER_BASE + 24);
+  const boardY       = readI32(buf, HEADER_BASE + 28);
+
+  const records = [];
+  for (let i = 0; i < totalRecords; i++) {
+    const base = RECORD_START + i * RECORD_SIZE;
+    if (base + RECORD_SIZE > buf.byteLength) break;
+    const g = (off) => readI32(buf, base + off);
+    records.push({
+      seq:        i + 1,
+      id:         g(12),
+      x:          g(16),
+      y:          g(20),
+      w:          g(24),
+      h:          g(28),
+      algo:       g(64),
+      thresh_hi:  g(72),
+      thresh_lo:  g(76),
+      brightness: g(80),
+      param1:     g(84),
+      param2:     g(88),
+      area_r_min: g(92),
+      area_g_min: g(96),
+      area_b_min: g(100),
+      area_r_max: g(108),
+      area_g_max: g(112),
+      area_b_max: g(116),
+    });
+  }
+  return { totalRecords, boardX, boardY, records };
+}
+
+// ══════════════════════════════════════════════════
+//  FIELD META
+// ══════════════════════════════════════════════════
+const FIELDS = [
+  { key: 'x',          label: 'X',        unit: 'um', fmt: v => v },
+  { key: 'y',          label: 'Y',        unit: 'um', fmt: v => v },
+  { key: 'w',          label: 'W',        unit: 'um', fmt: v => v },
+  { key: 'h',          label: 'H',        unit: 'um', fmt: v => v },
+  { key: 'algo',       label: 'Algo',     unit: '',   fmt: v => v },
+  { key: 'thresh_hi',  label: 'ThrHi',    unit: '',   fmt: v => v },
+  { key: 'thresh_lo',  label: 'ThrLo',    unit: '',   fmt: v => v },
+  { key: 'brightness', label: 'Bright',   unit: '',   fmt: v => v },
+  { key: 'param1',     label: 'P1',       unit: '',   fmt: v => v },
+  { key: 'param2',     label: 'P2',       unit: '',   fmt: v => v },
+  { key: 'area_r_min', label: 'R_min',    unit: '',   fmt: v => v },
+  { key: 'area_g_min', label: 'G_min',    unit: '',   fmt: v => v },
+  { key: 'area_b_min', label: 'B_min',    unit: '',   fmt: v => v },
+  { key: 'area_r_max', label: 'R_max',    unit: '',   fmt: v => v },
+  { key: 'area_g_max', label: 'G_max',    unit: '',   fmt: v => v },
+  { key: 'area_b_max', label: 'B_max',    unit: '',   fmt: v => v },
+];
+
+const COL_KEYS_MAIN = ['x','y','w','h','algo','brightness','param1','param2','area_r_min','area_g_min','area_b_min','area_r_max','area_g_max','area_b_max'];
+
+function formatRow(r) {
+  return COL_KEYS_MAIN.map(k => r[k]).join(' | ');
+}
+
+function rowSummary(r) {
+  return [
+    `#${r.seq}`,
+    `X:${r.x}`,`Y:${r.y}`,`W:${r.w}`,`H:${r.h}`,
+    `A:${r.algo}`,`Br:${r.brightness}`,`P1:${r.param1}`,
+    `Rn:${r.area_r_min}/${r.area_r_max}`,
+    `Gn:${r.area_g_min}/${r.area_g_max}`,
+    `Bn:${r.area_b_min}/${r.area_b_max}`
+  ].join(' ');
+}
+
+// ══════════════════════════════════════════════════
+//  DIFF ENGINE
+// ══════════════════════════════════════════════════
+function diffRecords(ra, rb) {
+  const diffs = [];
+  FIELDS.forEach(f => {
+    if (ra[f.key] !== rb[f.key]) {
+      diffs.push({ label: f.label, old: ra[f.key], val: rb[f.key] });
+    }
+  });
+  return diffs;
+}
+
+// ══════════════════════════════════════════════════
+//  STATE
+// ══════════════════════════════════════════════════
+let state = {
+  fileA: null, fileB: null,
+  nameA: '', nameB: '',
+  parsedA: null, parsedB: null,
+  rows: [],      // built comparison rows
+  filter: 'all',
+  search: '',
+};
+
+// ══════════════════════════════════════════════════
+//  UPLOAD HANDLING
+// ══════════════════════════════════════════════════
+function setupDrop(cardId, inputId, which) {
+  const card = document.getElementById(cardId);
+  const input = document.getElementById(inputId);
+
+  input.addEventListener('change', e => {
+    if (e.target.files[0]) loadFile(e.target.files[0], which);
+  });
+  card.addEventListener('dragover', e => { e.preventDefault(); card.classList.add('drag'); });
+  card.addEventListener('dragleave', () => card.classList.remove('drag'));
+  card.addEventListener('drop', e => {
+    e.preventDefault(); card.classList.remove('drag');
+    if (e.dataTransfer.files[0]) loadFile(e.dataTransfer.files[0], which);
+  });
+}
+
+function loadFile(file, which) {
+  const reader = new FileReader();
+  reader.onload = ev => {
+    const buf = ev.target.result;
+    if (which === 'A') {
+      state.fileA = buf; state.nameA = file.name;
+      document.getElementById('name-a').textContent = file.name;
+      document.getElementById('drop-a').classList.add('loaded');
+    } else {
+      state.fileB = buf; state.nameB = file.name;
+      document.getElementById('name-b').textContent = file.name;
+      document.getElementById('drop-b').classList.add('loaded');
+    }
+    document.getElementById('btn-compare').disabled = !(state.fileA && state.fileB);
+  };
+  reader.readAsArrayBuffer(file);
+}
+
+setupDrop('drop-a','file-a','A');
+setupDrop('drop-b','file-b','B');
+
+document.getElementById('btn-compare').addEventListener('click', runCompare);
+document.getElementById('btn-reset').addEventListener('click', () => location.reload());
+
+// ══════════════════════════════════════════════════
+//  COMPARE
+// ══════════════════════════════════════════════════
+function runCompare() {
+  document.getElementById('upload-zone').style.display = 'none';
+  document.getElementById('loading').style.display = 'flex';
+
+  setTimeout(() => {
+    try {
+      document.getElementById('loading-text').textContent = '正在解析 Recipe A...';
+      state.parsedA = parseRCP(state.fileA);
+      document.getElementById('loading-text').textContent = '正在解析 Recipe B...';
+      state.parsedB = parseRCP(state.fileB);
+      document.getElementById('loading-text').textContent = '正在比對差異...';
+      buildRows();
+      renderViewer();
+    } catch(e) {
+      document.getElementById('loading-text').textContent = '解析失敗：' + e.message;
+    }
+  }, 80);
+}
+
+function buildRows() {
+  const A = state.parsedA.records;
+  const B = state.parsedB.records;
+  const maxLen = Math.max(A.length, B.length);
+  state.rows = [];
+
+  for (let i = 0; i < maxLen; i++) {
+    const ra = A[i] || null;
+    const rb = B[i] || null;
+    if (!ra || !rb) {
+      state.rows.push({ ra, rb, diffs: null, missing: true, isDiff: true });
+    } else {
+      const diffs = diffRecords(ra, rb);
+      state.rows.push({ ra, rb, diffs, missing: false, isDiff: diffs.length > 0 });
+    }
+  }
+}
+
+// ══════════════════════════════════════════════════
+//  RENDER
+// ══════════════════════════════════════════════════
+function renderViewer() {
+  document.getElementById('loading').style.display = 'none';
+  const viewer = document.getElementById('viewer');
+  viewer.style.display = 'flex';
+
+  document.getElementById('hdr-name-a').textContent = state.nameA;
+  document.getElementById('hdr-name-b').textContent = state.nameB;
+
+  buildStats();
+  buildTableHeader();
+  renderRows();
+
+  document.getElementById('topbar-info').style.display = 'flex';
+  document.getElementById('btn-export').disabled = false;
+}
+
+function buildStats() {
+  const total = state.rows.length;
+  const diffCount = state.rows.filter(r => r.isDiff).length;
+  const sameCount = total - diffCount;
+  const pa = state.parsedA, pb = state.parsedB;
+
+  document.getElementById('badge-diff').textContent = `${diffCount} 差異`;
+  document.getElementById('badge-same').textContent = `${sameCount} 相同`;
+
+  const bar = document.getElementById('stats-bar');
+  bar.innerHTML = `
+    <div class="stat-item"><div class="stat-dot" style="background:#4f8ef7"></div>元件總數 A<span class="stat-val count-badge">${pa.totalRecords}</span></div>
+    <div class="stat-item"><div class="stat-dot" style="background:#4ec994"></div>元件總數 B<span class="stat-val count-badge">${pb.totalRecords}</span></div>
+    <div class="stat-item"><div class="stat-dot" style="background:#e05a5a"></div>有差異<span class="stat-val count-badge">${diffCount}</span></div>
+    <div class="stat-item"><div class="stat-dot" style="background:#4ec994"></div>完全相同<span class="stat-val count-badge">${sameCount}</span></div>
+    <div class="stat-item" style="margin-left:auto;color:var(--text3);font-size:10px;">板面 A: ${(pa.boardX/1000).toFixed(1)}×${(pa.boardY/1000).toFixed(1)} mm</div>
+    <div class="stat-item" style="color:var(--text3);font-size:10px;">板面 B: ${(pb.boardX/1000).toFixed(1)}×${(pb.boardY/1000).toFixed(1)} mm</div>
+  `;
+}
+
+function buildTableHeader() {
+  const thead = document.querySelector('#diff-table thead tr');
+  const cols = ['#','X','Y','W','H','Algo','Bright','P1','Rmin','Gmin','Bmin','Rmax','Gmax','Bmax'];
+  const colsA = cols.map(c => `<th title="檔案A - ${c}">${c}</th>`).join('');
+  const colsB = cols.map(c => `<th title="檔案B - ${c}">${c}</th>`).join('');
+  thead.innerHTML = colsA + colsB + `<th>差異欄位</th>`;
+}
+
+const SUMMARY_KEYS = ['x','y','w','h','algo','brightness','param1','area_r_min','area_g_min','area_b_min','area_r_max','area_g_max','area_b_max'];
+
+function renderRows() {
+  const filter = state.filter;
+  const search = state.search.trim().toLowerCase();
+  const tbody = document.getElementById('diff-body');
+  tbody.innerHTML = '';
+
+  const frag = document.createDocumentFragment();
+
+  state.rows.forEach((row, idx) => {
+    if (filter === 'diff' && !row.isDiff) return;
+    if (filter === 'same' && row.isDiff) return;
+
+    if (search) {
+      const seqStr = row.ra ? String(row.ra.seq) : '';
+      if (!seqStr.includes(search)) return;
+    }
+
+    const tr = document.createElement('tr');
+    tr.className = row.isDiff ? 'row-diff' : 'row-same';
+    tr.dataset.idx = idx;
+
+    if (row.missing) {
+      const missing = row.ra ? '(B無此筆)' : '(A無此筆)';
+      const ra = row.ra, rb = row.rb;
+      tr.innerHTML = renderMissingRow(ra, rb, missing);
+    } else {
+      const { ra, rb, diffs } = row;
+      const diffKeys = new Set(diffs.map(d => {
+        const f = FIELDS.find(x => x.label === d.label);
+        return f ? f.key : null;
+      }).filter(Boolean));
+
+      function cellA(key, val) {
+        if (diffKeys.has(key)) return `<td class="cell-ref" title="${key}: ${val}">${val}</td>`;
+        return `<td title="${key}: ${val}">${val}</td>`;
+      }
+      function cellB(key, val) {
+        if (diffKeys.has(key)) return `<td class="cell-changed" title="${key}: ${val}">${val}</td>`;
+        return `<td title="${key}: ${val}">${val}</td>`;
+      }
+
+      const aVals = [ra.seq, ra.x, ra.y, ra.w, ra.h, ra.algo, ra.brightness, ra.param1,
+                     ra.area_r_min, ra.area_g_min, ra.area_b_min, ra.area_r_max, ra.area_g_max, ra.area_b_max];
+      const bVals = [rb.seq, rb.x, rb.y, rb.w, rb.h, rb.algo, rb.brightness, rb.param1,
+                     rb.area_r_min, rb.area_g_min, rb.area_b_min, rb.area_r_max, rb.area_g_max, rb.area_b_max];
+      const aKeys = ['seq',...SUMMARY_KEYS];
+
+      let aCells = aVals.map((v, i) => {
+        const k = aKeys[i];
+        return `<td class="${diffKeys.has(k) ? 'cell-ref' : ''}" title="${k}:${v}">${v}</td>`;
+      }).join('');
+      let bCells = bVals.map((v, i) => {
+        const k = aKeys[i];
+        return `<td class="${diffKeys.has(k) ? 'cell-changed' : ''}" title="${k}:${v}">${v}</td>`;
+      }).join('');
+
+      let diffHtml = '';
+      if (diffs.length === 0) {
+        diffHtml = `<span class="same-mark">✓ 相同</span>`;
+      } else {
+        diffHtml = `<div class="diff-summary">${diffs.slice(0,5).map(d =>
+          `<div class="diff-field">
+            <span class="diff-field-name">${d.label}</span>
+            <span class="diff-old">${d.old}</span>
+            <span class="diff-arrow">→</span>
+            <span class="diff-new">${d.val}</span>
+          </div>`
+        ).join('')}${diffs.length > 5 ? `<div class="diff-field" style="color:var(--text3)">+ ${diffs.length-5} 欄...</div>` : ''}</div>`;
+      }
+
+      tr.innerHTML = aCells + bCells + `<td>${diffHtml}</td>`;
+    }
+
+    frag.appendChild(tr);
+  });
+
+  tbody.appendChild(frag);
+}
+
+function renderMissingRow(ra, rb, label) {
+  const empty = '<td style="color:var(--text3)">—</td>'.repeat(14);
+  if (ra) {
+    const vals = [ra.seq,ra.x,ra.y,ra.w,ra.h,ra.algo,ra.brightness,ra.param1,ra.area_r_min,ra.area_g_min,ra.area_b_min,ra.area_r_max,ra.area_g_max,ra.area_b_max];
+    const aCells = vals.map(v => `<td class="cell-ref">${v}</td>`).join('');
+    return aCells + empty + `<td style="color:var(--del);font-size:10px">B 無此筆</td>`;
+  } else {
+    const vals = [rb.seq,rb.x,rb.y,rb.w,rb.h,rb.algo,rb.brightness,rb.param1,rb.area_r_min,rb.area_g_min,rb.area_b_min,rb.area_r_max,rb.area_g_max,rb.area_b_max];
+    const bCells = vals.map(v => `<td class="cell-changed">${v}</td>`).join('');
+    return empty + bCells + `<td style="color:var(--add);font-size:10px">A 無此筆</td>`;
+  }
+}
+
+// ══════════════════════════════════════════════════
+//  FILTER / SEARCH
+// ══════════════════════════════════════════════════
+document.querySelectorAll('.filter-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.filter-btn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    state.filter = btn.dataset.filter;
+    renderRows();
+  });
+});
+
+document.getElementById('search-input').addEventListener('input', e => {
+  state.search = e.target.value;
+  renderRows();
+});
+
+// ══════════════════════════════════════════════════
+//  EXPORT
+// ══════════════════════════════════════════════════
+document.getElementById('btn-export').addEventListener('click', () => {
+  const pa = state.parsedA, pb = state.parsedB;
+  const lines = [];
+  lines.push('AOI Recipe 差異比對報告');
+  lines.push('='.repeat(80));
+  lines.push(`檔案 A: ${state.nameA}  (${pa.totalRecords} 筆元件)`);
+  lines.push(`檔案 B: ${state.nameB}  (${pb.totalRecords} 筆元件)`);
+  const diffCount = state.rows.filter(r => r.isDiff).length;
+  lines.push(`差異元件: ${diffCount} 筆 / 相同元件: ${state.rows.length - diffCount} 筆`);
+  lines.push('');
+
+  state.rows.forEach(row => {
+    if (!row.isDiff) return;
+    if (row.missing) {
+      const r = row.ra || row.rb;
+      lines.push(`元件 #${r.seq}: ${row.ra ? '僅存在於 A' : '僅存在於 B'}`);
+      return;
+    }
+    lines.push(`元件 #${row.ra.seq}:`);
+    row.diffs.forEach(d => {
+      lines.push(`  ${d.label.padEnd(10)} A=${String(d.old).padStart(8)}  →  B=${String(d.val).padStart(8)}`);
+    });
+  });
+
+  const blob = new Blob([lines.join('\n')], { type: 'text/plain;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'aoi_recipe_diff.txt';
+  a.click();
+});
+</script>
+</body>
+</html>
